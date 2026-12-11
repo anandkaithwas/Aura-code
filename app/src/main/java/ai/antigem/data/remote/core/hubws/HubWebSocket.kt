@@ -275,7 +275,7 @@ internal class HubWebSocket(hubHttpUrl: String, private val client: OkHttpClient
         val headers = LinkedHashMap<String, String>()
         headers["Content-Type"] = if (stream) "application/connect+json" else "application/json"
         if (timeoutMs != null) headers["Connect-Timeout-Ms"] = minOf(timeoutMs, 9_999_999_999L).toString()
-        headers[AuthPreferences.currentFramedHeader] = token.ifBlank { "true" }
+        headers[AuthPreferences.currentFramedHeader] = token
         // Connect to PC: the standard agy reads the usual header
         if (AuthPreferences.pcOverride != null && token.isNotBlank()) headers["x-codeium-csrf-token"] = token
         for ((k, v) in metadata) headers.putIfAbsent(k, v)

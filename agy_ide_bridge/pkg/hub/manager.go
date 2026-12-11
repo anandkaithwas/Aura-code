@@ -52,6 +52,15 @@ const (
 // first one: a busy phone (app launch) can miss one.
 const hubOfflineProbes = 3
 
+// hubReadinessStatus keeps a listening hub in starting until it has supplied the CSRF
+// credential required by authenticated RPCs. A TCP listener alone is not application readiness.
+func hubReadinessStatus(csrfToken string) (string, string) {
+	if strings.TrimSpace(csrfToken) == "" {
+		return HubStatusStarting, "Hub is listening; waiting for its CSRF token"
+	}
+	return HubStatusOnline, ""
+}
+
 // HubManager supervises the background `agy --hub` process on port 1235.
 type HubManager struct {
 	// NoPatch (--no-agy-patch): leave the agy binary untouched (desktop / VS Code). The hub then keeps agy's standard
@@ -520,10 +529,15 @@ func (m *HubManager) StartContinuousMonitor() {
 							tokenAcquired = true
 						}
 					}
-					if currentStatus != HubStatusOnline || tokenAcquired {
+					if currentStatus != HubStatusOnline || tokenAcquired || m.csrfToken == "" {
 						m.isRunning = true
-						m.setStatusLocked(HubStatusOnline, "")
-						log.Printf("\033[1;32m[Hub Monitor]\033[0m ✅ AGY Hub detected ONLINE on http://127.0.0.1:%s (CSRF token present: %t)", m.HubPort, m.csrfToken != "")
+						readinessStatus, readinessError := hubReadinessStatus(m.csrfToken)
+						if m.status != readinessStatus || m.lastError != readinessError {
+							m.setStatusLocked(readinessStatus, readinessError)
+						}
+						if readinessStatus == HubStatusOnline {
+							log.Printf("\033[1;32m[Hub Monitor]\033[0m ✅ AGY Hub authenticated and ONLINE on http://127.0.0.1:%s", m.HubPort)
+						}
 					}
 				} else {
 					ownAlive := m.ownHubAliveLocked()
@@ -601,9 +615,14 @@ func (m *HubManager) Start() error {
 		if tok != "" {
 			m.csrfToken = tok
 		}
-		m.setStatusLocked(HubStatusOnline, "")
+		readinessStatus, readinessError := hubReadinessStatus(m.csrfToken)
+		m.setStatusLocked(readinessStatus, readinessError)
 		m.mu.Unlock()
-		fmt.Printf(" \033[32m[✓]\033[0m AGY Hub is already active and listening on http://127.0.0.1:%s\n", m.HubPort)
+		if readinessStatus == HubStatusOnline {
+			fmt.Printf(" \033[32m[✓]\033[0m AGY Hub is authenticated and online on http://127.0.0.1:%s\n", m.HubPort)
+		} else {
+			fmt.Printf(" \033[33m[!]\033[0m AGY Hub is listening; waiting for CSRF readiness on port %s\n", m.HubPort)
+		}
 		return nil
 	}
 
@@ -843,9 +862,14 @@ func (m *HubManager) Start() error {
 		if tok != "" {
 			m.csrfToken = tok
 		}
-		m.setStatusLocked(HubStatusOnline, "")
+		readinessStatus, readinessError := hubReadinessStatus(m.csrfToken)
+		m.setStatusLocked(readinessStatus, readinessError)
 		m.mu.Unlock()
-		fmt.Printf("\r\033[K \033[32m[✓]\033[0m AGY Hub is online and listening on http://127.0.0.1:%s\n", m.HubPort)
+		if readinessStatus == HubStatusOnline {
+			fmt.Printf("\r\033[K \033[32m[✓]\033[0m AGY Hub is authenticated and online on http://127.0.0.1:%s\n", m.HubPort)
+		} else {
+			fmt.Printf("\r\033[K \033[33m[!]\033[0m AGY Hub is listening; waiting for CSRF readiness on port %s\n", m.HubPort)
+		}
 	} else if m.IsRunning() {
 		fmt.Printf("\r\033[K \033[33m[!]\033[0m AGY Hub started (PID %d), waiting for initialization on port %s...\n", cmd.Process.Pid, m.HubPort)
 	}
