@@ -44,3 +44,20 @@ class HubMonitorDisconnectPolicyTest {
         assertEquals("stopped", result.hubStatus.status)
     }
 }
+
+    @Test
+    fun reconnectRequiresFreshHubSnapshotButRetainsCachedCsrfToken() {
+        val lastKnown = AgyHubStatus(
+            status = "online",
+            port = "1235",
+            csrfToken = "valid-csrf-token",
+            logs = listOf("hub ready")
+        )
+
+        val reconnecting = HubMonitorDisconnectPolicy.onBridgeConnected(lastKnown)
+
+        assertEquals("starting", reconnecting.status)
+        assertEquals("valid-csrf-token", reconnecting.csrfToken)
+        assertEquals("1235", reconnecting.port)
+        assertEquals(listOf("hub ready"), reconnecting.logs)
+    }
