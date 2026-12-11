@@ -53,9 +53,9 @@ object AgyOkHttpClient {
                 val requestBuilder = chain.request().newBuilder()
                     .header("User-Agent", "antiGem-Android-Native")
                     .header("X-Grpc-Web", "1")
-                    .header(AuthPreferences.currentFramedHeader, token.ifBlank { "true" })
+                    .header(AuthPreferences.currentFramedHeader, token)
                 // Connect to PC: VS Code runs the standard agy (not patched like this app's), which reads the usual header
-                if (AuthPreferences.pcOverride != null && token.isNotBlank()) requestBuilder.header("x-codeium-csrf-token", token)
+                if (AuthPreferences.pcOverride != null) requestBuilder.header("x-codeium-csrf-token", token)
                 AuthPreferences.edgeHeader()?.let { (n, v) -> requestBuilder.header(n, v) }
                 val request = requestBuilder.build()
 
@@ -99,6 +99,8 @@ object AgyOkHttpClient {
                 } catch (_: Exception) { "" }
             }
         }
-        return token
+        // Both native HTTP/2 and WebSocket RPC paths call this resolver. Fail locally rather than sending
+        // the literal placeholder "true", which the hub cannot authenticate.
+        return CsrfRequestPolicy.requireToken(token)
     }
 }
