@@ -530,20 +530,22 @@ class AgyBridgeService(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                isBridgeConnected = false
+                val disconnected = HubMonitorDisconnectPolicy.onDisconnect(_hubStatus.value)
+                isBridgeConnected = disconnected.bridgeConnected
                 _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
-                val stopped = AgyHubStatus(status = "stopped")
-                updateHubStatus(stopped)
-                trySend(stopped)
+                // A failed monitoring socket says nothing conclusive about the separately supervised hub process.
+                // Preserve its last known state and CSRF token; the next status snapshot reconciles reality.
+                recomputeSystemConnectionState()
+                trySend(disconnected.hubStatus)
                 close(t)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                isBridgeConnected = false
+                val disconnected = HubMonitorDisconnectPolicy.onDisconnect(_hubStatus.value)
+                isBridgeConnected = disconnected.bridgeConnected
                 _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
-                val stopped = AgyHubStatus(status = "stopped")
-                updateHubStatus(stopped)
-                trySend(stopped)
+                recomputeSystemConnectionState()
+                trySend(disconnected.hubStatus)
                 close()
             }
         }
@@ -551,9 +553,10 @@ class AgyBridgeService(
         val ws = wsClient.newWebSocket(request, wsListener)
         awaitClose {
             ws.cancel()
-            isBridgeConnected = false
+            val disconnected = HubMonitorDisconnectPolicy.onDisconnect(_hubStatus.value)
+            isBridgeConnected = disconnected.bridgeConnected
             _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
-            updateHubStatus(AgyHubStatus(status = "stopped"))
+            recomputeSystemConnectionState()
         }
     }.flowOn(Dispatchers.IO)
 
@@ -606,42 +609,6 @@ class AgyBridgeService(
         val filename: String,
         val title: String
     )
-
-    suspend fun downloadConversationArchive(
-        conversationId: String,
-        httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
-    ): Result<ExportedArchiveResult> = withContext(Dispatchers.IO) {
-        try {
-            val request = Request.Builder()
-                .url("$httpBaseUrl/api/conversations/$conversationId/export")
-                .get()
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception("HTTP ${response.code}"))
-                }
-                val bytes = response.body?.bytes() ?: ByteArray(0)
-                val title = response.header("X-Conversation-Title") ?: conversationId
-                val contentDisposition = response.header("Content-Disposition") ?: ""
-                var filename = ""
-                val fnMatch = Regex("filename=\"?([^\";]+)\"?").find(contentDisposition)
-                if (fnMatch != null) {
-                    filename = fnMatch.groupValues[1]
-                }
-                if (filename.isBlank()) {
-                    val sanitized = title.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(40).ifBlank { "conversation" }
-                    val timeStamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
-                    filename = "${sanitized}_${timeStamp}.antigem"
-                }
-
-                Result.success(ExportedArchiveResult(bytes, filename, title))
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "downloadConversationArchive failed: ${e.message}")
-            Result.failure(e)
-        }
-    }
 
     /** Restores a `.antigem` archive. An existing chat with its id answers HTTP 409 unless [replace] (the user agreed). */
     suspend fun restoreConversationArchive(
@@ -923,32 +890,6 @@ class AgyBridgeService(
                 Result.failure(e)
             }
         }
-
-    suspend fun prewarm(
-        conversationId: String?,
-        model: String,
-        workspaceDir: String? = null,
-        httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
-    ) = withContext(Dispatchers.IO) {
-        try {
-            val targetId = conversationId ?: "new"
-            val payload = JSONObject().apply {
-                put("model", model)
-                if (!workspaceDir.isNullOrBlank()) {
-                    put("workspaceDir", workspaceDir)
-                }
-            }.toString()
-
-            val request = Request.Builder()
-                .url("$httpBaseUrl/api/conversations/$targetId/warm")
-                .post(payload.toRequestBody(jsonMediaType))
-                .build()
-
-            client.newCall(request).execute().use { }
-        } catch (e: Exception) {
-            Log.w(TAG, "prewarm failed (non-fatal): ${e.message}")
-        }
-    }
 
     suspend fun fetchActiveInstances(httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl): Result<List<AgyActiveInstance>> =
         withContext(Dispatchers.IO) {
@@ -1458,13 +1399,7 @@ class AgyBridgeService(
                             val convId = root.optString("conversationId").takeIf { it.isNotBlank() }
                             _connectionState.value =
                                 if (status == "creating") BridgeConnectionState.SPAWNING_INSTANCE else BridgeConnectionState.CONNECTED_READY
-                            trySend(
-                                AgyStreamEvent.InstanceStatus(
-                                    status = status,
-                                    message = msg,
-                                    conversationId = convId
-                                )
-                            )
+                            trySend(AgyStreamEvent.InstanceStatus(status = status, message = msg, conversationId = convId))
                         }
 
                         "done" -> {
