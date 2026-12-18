@@ -488,6 +488,11 @@ class AgyBridgeService(
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 isBridgeConnected = true
                 _connectionState.value = BridgeConnectionState.CONNECTED_READY
+                // Not updateHubStatus: it would store the old token again, maybe under another hub's URL
+                val reconnecting = HubMonitorDisconnectPolicy.onBridgeConnected(_hubStatus.value)
+                _hubStatus.value = reconnecting
+                currentHubStatus = reconnecting.status
+                currentHubError = reconnecting.error
                 recomputeSystemConnectionState()
                 // what every chat waits for, as the bridge knows it now (changes then come on this socket)
                 ai.antigem.data.attention.AttentionHub.onBridgeConnected()

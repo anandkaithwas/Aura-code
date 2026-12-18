@@ -52,13 +52,36 @@ const (
 // first one: a busy phone (app launch) can miss one.
 const hubOfflineProbes = 3
 
+// hubCsrfTimeout is how long a listening hub may go without supplying its CSRF token before it is reported as an
+// error instead of starting. The monitor keeps asking for the token, so the hub still goes online if it comes later.
+const hubCsrfTimeout = 30 * time.Second
+
+const hubCsrfMissingError = "Hub is listening but did not supply its CSRF token"
+
 // hubReadinessStatus keeps a listening hub in starting until it has supplied the CSRF
 // credential required by authenticated RPCs. A TCP listener alone is not application readiness.
-func hubReadinessStatus(csrfToken string) (string, string) {
-	if strings.TrimSpace(csrfToken) == "" {
-		return HubStatusStarting, "Hub is listening; waiting for its CSRF token"
+// waited is how long the hub has been listening without a token.
+func hubReadinessStatus(csrfToken string, waited time.Duration) (string, string) {
+	if strings.TrimSpace(csrfToken) != "" {
+		return HubStatusOnline, ""
 	}
-	return HubStatusOnline, ""
+	if waited >= hubCsrfTimeout {
+		return HubStatusError, hubCsrfMissingError
+	}
+	// no error text: the app shows any error text as a failure, and this is a normal start
+	return HubStatusStarting, ""
+}
+
+// readinessLocked is hubReadinessStatus for the listening hub; it also keeps csrfWaitSince. Call with mu held.
+func (m *HubManager) readinessLocked() (string, string) {
+	if strings.TrimSpace(m.csrfToken) != "" {
+		m.csrfWaitSince = time.Time{}
+		return hubReadinessStatus(m.csrfToken, 0)
+	}
+	if m.csrfWaitSince.IsZero() {
+		m.csrfWaitSince = time.Now()
+	}
+	return hubReadinessStatus(m.csrfToken, time.Since(m.csrfWaitSince))
 }
 
 // HubManager supervises the background `agy --hub` process on port 1235.
@@ -94,6 +117,8 @@ type HubManager struct {
 	agyMissing bool
 	// stopping: Stop is ending the hub this manager started, so its exit ("signal: killed") is a stop, not an error
 	stopping bool
+	// csrfWaitSince: since when the hub has been listening without a CSRF token (zero: not waiting)
+	csrfWaitSince time.Time
 	// for the app's diagnostics after a failed call: when this hub process started, how the last one ended, and
 	// what a crash printed (kept apart from recentLogs, whose 50 lines a long goroutine dump would fill)
 	startedAt    time.Time
@@ -447,6 +472,9 @@ func (m *HubManager) setStatusLocked(status string, errorMsg string) {
 	if status == HubStatusStopped || status == HubStatusError || status == HubStatusIdle {
 		m.csrfToken = ""
 	}
+	if status == HubStatusStopped || status == HubStatusIdle {
+		m.csrfWaitSince = time.Time{}
+	}
 	csrfToken := m.csrfToken
 	cb := m.OnStatusChange
 	logsCopy := make([]string, len(m.recentLogs))
@@ -531,7 +559,7 @@ func (m *HubManager) StartContinuousMonitor() {
 					}
 					if currentStatus != HubStatusOnline || tokenAcquired || m.csrfToken == "" {
 						m.isRunning = true
-						readinessStatus, readinessError := hubReadinessStatus(m.csrfToken)
+						readinessStatus, readinessError := m.readinessLocked()
 						if m.status != readinessStatus || m.lastError != readinessError {
 							m.setStatusLocked(readinessStatus, readinessError)
 						}
@@ -541,13 +569,16 @@ func (m *HubManager) StartContinuousMonitor() {
 					}
 				} else {
 					ownAlive := m.ownHubAliveLocked()
+					m.csrfWaitSince = time.Time{}
+					// was listening without a token: like an online hub, it is stopped once its port is gone
+					csrfMissing := currentStatus == HubStatusError && m.lastError == hubCsrfMissingError
 					switch {
 					case currentStatus == HubStatusStarting && ownAlive:
 						// our agy is still starting: its port opens when it is ready (an exit is reported right away)
 						failedProbes = 0
-					case currentStatus == HubStatusOnline && failedProbes+1 < hubOfflineProbes:
+					case (currentStatus == HubStatusOnline || csrfMissing) && failedProbes+1 < hubOfflineProbes:
 						failedProbes++
-					case currentStatus == HubStatusOnline || currentStatus == HubStatusStarting:
+					case currentStatus == HubStatusOnline || currentStatus == HubStatusStarting || csrfMissing:
 						failedProbes = 0
 						// a hub of ours that stopped answering still runs: Stop must still end it
 						m.isRunning = ownAlive
@@ -615,7 +646,7 @@ func (m *HubManager) Start() error {
 		if tok != "" {
 			m.csrfToken = tok
 		}
-		readinessStatus, readinessError := hubReadinessStatus(m.csrfToken)
+		readinessStatus, readinessError := m.readinessLocked()
 		m.setStatusLocked(readinessStatus, readinessError)
 		m.mu.Unlock()
 		if readinessStatus == HubStatusOnline {
@@ -862,7 +893,7 @@ func (m *HubManager) Start() error {
 		if tok != "" {
 			m.csrfToken = tok
 		}
-		readinessStatus, readinessError := hubReadinessStatus(m.csrfToken)
+		readinessStatus, readinessError := m.readinessLocked()
 		m.setStatusLocked(readinessStatus, readinessError)
 		m.mu.Unlock()
 		if readinessStatus == HubStatusOnline {

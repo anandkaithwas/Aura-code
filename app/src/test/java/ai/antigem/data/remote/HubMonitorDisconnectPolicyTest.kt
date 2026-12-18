@@ -43,7 +43,6 @@ class HubMonitorDisconnectPolicyTest {
         assertFalse(result.bridgeConnected)
         assertEquals("stopped", result.hubStatus.status)
     }
-}
 
     @Test
     fun reconnectRequiresFreshHubSnapshotButRetainsCachedCsrfToken() {
@@ -61,3 +60,4 @@ class HubMonitorDisconnectPolicyTest {
         assertEquals("1235", reconnecting.port)
         assertEquals(listOf("hub ready"), reconnecting.logs)
     }
+}
