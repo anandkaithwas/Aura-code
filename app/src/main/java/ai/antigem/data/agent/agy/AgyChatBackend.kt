@@ -812,9 +812,13 @@ class AgyChatBackend(
     fun start() {
         // 1. Hub status live monitoring via WebSocket
         backendScope.launch {
+            var monitoredUrl: String? = null
             while (currentCoroutineContext().isActive) {
                 try {
                     val wsUrl = AuthPreferences.currentBridgeWsUrl
+                    // another bridge now (Connect to PC, Servers): its hub must not get the previous hub's token or status
+                    if (monitoredUrl != null && monitoredUrl != wsUrl) agyBridgeService.resetState()
+                    monitoredUrl = wsUrl
                     agyBridgeService.monitorHubStatus(wsUrl).collect { status ->
                         // the bridge answers: learn its version (the app warns when it differs from the app's)
                         ai.antigem.data.remote.BridgeInfo.refreshVersionIfUnknown()
@@ -860,7 +864,8 @@ class AgyChatBackend(
                 } catch (e: Exception) {
                     _isServerOnline.value = false
                     _isBridgeOnline.value = false
-                    agyBridgeService.resetState()
+                    // No resetState here: only the connection to the bridge is lost (monitorHubStatus has marked it
+                    // offline). The hub may still run, so its last status and CSRF token stay for the reconnect.
                     ai.antigem.data.remote.BridgeInfo.reset()
                     delay(1000)
                 }

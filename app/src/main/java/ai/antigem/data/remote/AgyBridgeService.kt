@@ -540,8 +540,8 @@ class AgyBridgeService(
                 _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
                 // A failed monitoring socket says nothing conclusive about the separately supervised hub process.
                 // Preserve its last known state and CSRF token; the next status snapshot reconciles reality.
+                // Not sent to the collector: an old "online" would make it load everything again on every failed retry.
                 recomputeSystemConnectionState()
-                trySend(disconnected.hubStatus)
                 close(t)
             }
 
@@ -550,8 +550,8 @@ class AgyBridgeService(
                 isBridgeConnected = disconnected.bridgeConnected
                 _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
                 recomputeSystemConnectionState()
-                trySend(disconnected.hubStatus)
-                close()
+                // a failure for the collector too, so that it shows the bridge offline and waits before it reconnects
+                close(java.io.IOException("Bridge closed the status connection ($code)"))
             }
         }
 
