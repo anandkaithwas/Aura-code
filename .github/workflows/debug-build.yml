@@ -55,7 +55,8 @@ jobs:
       # Android only installs an update signed with the same key, so the runs share one throwaway debug key. If the
       # cache expires a new key is made, and the old AntiGem Dev must be uninstalled first.
       - name: Restore debug key
-        uses: actions/cache@v4
+        id: debug-key
+        uses: actions/cache/restore@v4
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
@@ -68,6 +69,14 @@ jobs:
               -storepass android -keypass android -alias androiddebugkey \
               -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+
+      # saved here, not at the end of the job: that is skipped when a test fails
+      - name: Save debug key
+        if: ${{ steps.debug-key.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
 
       - name: Build debug APK
         run: bash scripts/build_all_apks.sh
