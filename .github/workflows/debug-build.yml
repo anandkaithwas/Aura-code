@@ -61,6 +61,17 @@ jobs:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
 
+      # Aura-Code's own key once it is set up (scripts/antigem_sync/README.md): the one its releases are signed with
+      - name: Use the Aura-Code key
+        id: aura-key
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          if [ -n "$SIGNING_PASSPHRASE" ] && [ -f .github/signing/aura-code-key.enc ]; then
+            bash scripts/antigem_sync/signing_key.sh decrypt ~/.android/debug.keystore
+            echo "used=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create debug key if there is none
         run: |
           mkdir -p ~/.android
@@ -72,7 +83,8 @@ jobs:
 
       # saved here, not at the end of the job: that is skipped when a test fails
       - name: Save debug key
-        if: ${{ steps.debug-key.outputs.cache-hit != 'true' }}
+        # never Aura-Code's own key: other workflow runs can read the cache
+        if: ${{ steps.debug-key.outputs.cache-hit != 'true' && steps.aura-key.outputs.used != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ~/.android/debug.keystore
@@ -111,3 +123,39 @@ jobs:
           path: app/build/reports/tests/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Once, after the secret SIGNING_PASSPHRASE is set: keeps this branch's key, encrypted, in the repository. Installed
+  # test builds have that key, so they go on getting updates.
+  signing-key:
+    needs: debug
+    if: ${{ github.ref == 'refs/heads/standalone' || github.ref == 'refs/heads/feature/aura-code-rebrand' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write # to delete the cached copy
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Restore debug key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
+      - name: Store the key
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f .github/signing/aura-code-key.enc ]; then echo "The key is already stored"; exit 0; fi
+          if [ -z "$SIGNING_PASSPHRASE" ]; then echo "The secret SIGNING_PASSPHRASE is not set"; exit 0; fi
+          if [ ! -f ~/.android/debug.keystore ]; then echo "::error::This branch has no key in its cache"; exit 1; fi
+          bash scripts/antigem_sync/signing_key.sh encrypt ~/.android/debug.keystore
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f .github/signing/aura-code-key.enc
+          git commit -m "Store Aura-Code's signing key, encrypted"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+          gh cache delete debug-keystore-v1 --ref "$GITHUB_REF" || echo "::warning::The cached copy of the key could not be deleted"
