@@ -1,6 +1,6 @@
 name: Debug Build
 
-# Builds the debug APK (AntiGem Dev, ai.antidev) and runs the tests, so a branch can be tried on a phone without a PC.
+# Builds the debug APK (Aura-Code Dev, ai.antidev) and runs the tests, so a branch can be tried on a phone without a PC.
 # No secrets: release signing is only in release.yml.
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       # Android only installs an update signed with the same key, so the runs share one throwaway debug key. If the
-      # cache expires a new key is made, and the old AntiGem Dev must be uninstalled first.
+      # cache expires a new key is made, and the old Aura-Code Dev must be uninstalled first.
       - name: Restore debug key
         id: debug-key
         uses: actions/cache/restore@v4
@@ -84,7 +84,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: AntiGem-debug-apk
+          name: Aura-Code-debug-apk
           path: output/*.apk
           if-no-files-found: error
           retention-days: 14

@@ -243,7 +243,7 @@ object LocalEnvironmentManager {
             val etc = File(getPrefixDir(context), "etc")
             if (!File(getBinDir(context), "zsh").exists() || !etc.isDirectory) return
             val zshenv = File(etc, "zshenv")
-            val marker = "# AntiGem: combining characters"
+            val marker = "# Aura-Code: combining characters"
             val existing = if (zshenv.exists()) zshenv.readText() else ""
             if (existing.contains(marker)) return
             val block = "$marker (marks like the Bangla hasanta drawn on their letter, not as <09cd>)\n" +
@@ -300,11 +300,11 @@ object LocalEnvironmentManager {
                 |    done
                 |fi
                 |if [ -z "${'$'}TARGET" ]; then
-                |    echo "Claude Code is not installed. Install it in AntiGem: Settings > Claude Code > Account & CLI." >&2
+                |    echo "Claude Code is not installed. Install it in Aura-Code: Settings > Claude Code > Account & CLI." >&2
                 |    exit 127
                 |fi
                 |if [ ! -x "${'$'}LOADER" ]; then
-                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen AntiGem to restore it." >&2
+                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen Aura-Code to restore it." >&2
                 |    exit 127
                 |fi
                 |# termux-exec is a bionic library: it must not be preloaded into the glibc process
@@ -386,11 +386,11 @@ object LocalEnvironmentManager {
                 |GLIBC_LIB="$prefix/glibc/lib"
                 |LOADER="${'$'}GLIBC_LIB/$GLIBC_LOADER"
                 |if [ ! -f "${'$'}TARGET" ]; then
-                |    echo "OpenCode is not installed. Install it in AntiGem: Settings > OpenCode." >&2
+                |    echo "OpenCode is not installed. Install it in Aura-Code: Settings > OpenCode." >&2
                 |    exit 127
                 |fi
                 |if [ ! -x "${'$'}LOADER" ]; then
-                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen AntiGem to restore it." >&2
+                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen Aura-Code to restore it." >&2
                 |    exit 127
                 |fi
                 |# termux-exec is a bionic library: it must not be preloaded into the glibc process
@@ -588,7 +588,7 @@ object LocalEnvironmentManager {
             |case "${'$'}METHOD" in
             |    $builtin) ;;
             |    *)
-            |        echo "termux-api: ${'$'}METHOD isn't built into AntiGem. Install AntiGem's Termux:API app and choose it in $settings." >&2
+            |        echo "termux-api: ${'$'}METHOD isn't built into Aura-Code. Install AntiGem's Termux:API app and choose it in $settings." >&2
             |        exit 1
             |        ;;
             |esac
@@ -1737,7 +1737,7 @@ object LocalEnvironmentManager {
             // Coming from the chroot: its bridge outlives the app, so it is stopped (and its terminals closed) first
             val wasChroot = authPreferences.isChrootModeSync()
             if (wasChroot) {
-                log("Stopping the Ubuntu chroot's bridge: the agents move to AntiGem's built-in environment…")
+                log("Stopping the Ubuntu chroot's bridge: the agents move to Aura-Code's built-in environment…")
                 runCatching { LocalServerManager.stopServerCompletely() }
                 runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext) }
                 runCatching { LocalTerminalManager.closeAll() }
@@ -2346,7 +2346,7 @@ object LocalEnvironmentManager {
         val bashrc = File(homeDir, ".bashrc")
         if (!bashrc.exists()) {
             bashrc.writeText(
-                """# AntiGem Local Linux Environment
+                """# Aura-Code Local Linux Environment
 export PREFIX="${prefixDir.absolutePath}"
 export HOME="${homeDir.absolutePath}"
 export PATH="${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${binDir.absolutePath}/applets:/system/bin:/system/xbin"

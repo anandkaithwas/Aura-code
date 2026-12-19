@@ -219,7 +219,7 @@ object PetStore {
     private fun parse(s: Source, text: String): List<Entry> {
         val o = JSONObject(text)
         if (o.optString("format") != INDEX_FORMAT) throw IllegalStateException("not a pet list (format must be $INDEX_FORMAT)")
-        if (o.optInt("format_version", 1) > 1) throw IllegalStateException("this list needs a newer AntiGem")
+        if (o.optInt("format_version", 1) > 1) throw IllegalStateException("this list needs a newer Aura-Code")
         val arr = o.optJSONArray("pets") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { p -> runCatching { entry(s, p) }.getOrNull() }
             .distinctBy { it.id }

@@ -413,7 +413,7 @@ object ChrootInstaller {
         val f = ChrootManager.scan(context, req.path).firstOrNull { it.path == req.path }
         restoredBackup = f?.takeIf { it.hasManifest && it.manifest["INSTALLING"] == null && !it.manifest["USER"].isNullOrBlank() }
         restoredBackup?.let {
-            log("This is an AntiGem backup of ${it.manifest["NAME"] ?: "an Ubuntu chroot"} (user ${it.manifest["USER"]}): " +
+            log("This is an Aura-Code backup of ${it.manifest["NAME"] ?: "an Ubuntu chroot"} (user ${it.manifest["USER"]}): " +
                 "its user, home, settings and packages are kept; the user moves to this app's uid.")
         }
     }

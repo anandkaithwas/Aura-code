@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AntiGem "Prism" icon background: graphite, lit softly from the top -->
+<!-- Aura-Code icon background: near-black navy, a little violet towards the edges. The glowing ring and the code sign
+     are the foreground (drawable-xxxhdpi/ic_launcher_foreground.png). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -11,10 +12,10 @@
             <gradient
                 android:type="radial"
                 android:centerX="54"
-                android:centerY="30"
+                android:centerY="54"
                 android:gradientRadius="80"
-                android:startColor="#FF252832"
-                android:endColor="#FF07080B" />
+                android:startColor="#FF08081C"
+                android:endColor="#FF180A3A" />
         </aapt:attr>
     </path>
 </vector>
