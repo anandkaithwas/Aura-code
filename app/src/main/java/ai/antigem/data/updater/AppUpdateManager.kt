@@ -19,8 +19,6 @@ import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
-// Aura-Code follows AntiGem: new versions are announced by AntiGem's version.json, but only APKs published in
-// Aura-Code's own releases are ever downloaded. AntiGem's APK has the same package name and would undo the rebrand.
 private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/antigem/antigem/main/version.json"
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
@@ -94,7 +92,10 @@ data class AppUpdateInfo(
     val canInstall: Boolean get() = downloadUrl.isNotEmpty()
 }
 
-/** Where Aura-Code's APKs are published, and the only place updates are installed from. */
+/**
+ * Where Aura-Code's APKs are published, and the only place updates are installed from. New versions are announced by
+ * AntiGem's version.json ([DEFAULT_VERSION_URL]), but AntiGem's APK has the same package name and would undo the rebrand.
+ */
 object AuraCodeReleases {
     const val PAGE = "https://github.com/anandkaithwas/Aura-code/releases"
     private const val DOWNLOADS = "$PAGE/download/"

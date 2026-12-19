@@ -1,16 +1,36 @@
 #!/usr/bin/env bash
 # Merges a version of AntiGem into this checkout as one commit, keeping the Aura-Code name, icon and changes.
 #
-# Usage: merge.sh <AntiGem commit> <version>      (the commit must be fetched already, with its history)
+# Usage: merge.sh <AntiGem commit> <version>            (the commit must be fetched already, with its history)
+#        merge.sh --finish <AntiGem commit> <version>   after conflicts were resolved by hand
 #
 # .github/antigem-base holds the AntiGem commit that was merged last: the merge is made against it, and the result is a
 # plain commit without AntiGem's history. GitHub refuses a workflow's push of history that edits .github/workflows.
 # Exits with 1 and changes no branch when the two sides really conflict.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+FINISH=""
+if [ "$1" = "--finish" ]; then FINISH=1; shift; fi
 THEIRS=$(git rev-parse --verify "$1^{commit}")
 VERSION=$2
 BASE=$(cat .github/antigem-base)
+
+finish() {
+    # the texts AntiGem added in places Aura-Code never touched
+    python3 "$1" tree
+    echo "$THEIRS" > .github/antigem-base
+    python3 "$1" check
+    git add -u
+    git commit -qm "Update to AntiGem v$VERSION" -m "AntiGem-Commit: $THEIRS"
+    echo "Merged AntiGem v$VERSION"
+}
+
+if [ -n "$FINISH" ]; then
+    if git grep -lE "^(<<<<<<< Aura-Code|>>>>>>> AntiGem)" -- . ":!scripts/antigem_sync"; then echo "These files still have conflicts"; exit 1; fi
+    git add -u
+    finish scripts/antigem_sync/rebrand.py
+    exit 0
+fi
 
 if git merge-base --is-ancestor "$THEIRS" "$BASE"; then
     echo "AntiGem v$VERSION is already part of Aura-Code"
@@ -54,10 +74,4 @@ if [ -n "$CONFLICTS" ]; then
     exit 1
 fi
 
-# the texts AntiGem added in places Aura-Code never touched
-python3 "$TMP/rebrand.py" tree
-echo "$THEIRS" > .github/antigem-base
-python3 "$TMP/rebrand.py" check
-git add -u
-git commit -qm "Update to AntiGem v$VERSION" -m "AntiGem-Commit: $THEIRS"
-echo "Merged AntiGem v$VERSION"
+finish "$TMP/rebrand.py"

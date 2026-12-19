@@ -89,6 +89,8 @@ type HubManager struct {
 	// NoPatch (--no-agy-patch): leave the agy binary untouched (desktop / VS Code). The hub then keeps agy's standard
 	// x-codeium-csrf-token header, and the bridge's own calls to it use that header too.
 	NoPatch bool
+	// BlockTelemetry (--no-telemetry) blocks Clearcut uploads from hubs launched by this manager.
+	BlockTelemetry bool
 
 	HubPort        string
 	WorkspaceDir   string
@@ -649,6 +651,9 @@ func (m *HubManager) Start() error {
 		readinessStatus, readinessError := m.readinessLocked()
 		m.setStatusLocked(readinessStatus, readinessError)
 		m.mu.Unlock()
+		if m.BlockTelemetry {
+			log.Print("[Hub] Clearcut blocking applies to managed hubs. The hub already running on port " + m.HubPort + " uses its own proxy settings.")
+		}
 		if readinessStatus == HubStatusOnline {
 			fmt.Printf(" \033[32m[✓]\033[0m AGY Hub is authenticated and online on http://127.0.0.1:%s\n", m.HubPort)
 		} else {
@@ -779,6 +784,19 @@ func (m *HubManager) Start() error {
 		"AGY_NO_UPDATE_PROMPT=1",
 		"DEBIAN_FRONTEND=noninteractive",
 	)
+	handleLine := m.handleHubLine
+	if m.BlockTelemetry {
+		proxyEnv, redact, err := startClearcutProxy(ctx, cancel)
+		if err != nil {
+			cancel()
+			err = fmt.Errorf("could not start AGY Clearcut proxy: %w", err)
+			m.setStatusLocked(HubStatusError, err.Error())
+			m.mu.Unlock()
+			return err
+		}
+		cmd.Env = append(cmd.Env, proxyEnv...)
+		handleLine = func(line string) { m.handleHubLine(redact(line)) }
+	}
 
 	stdoutPipe, errOut := cmd.StdoutPipe()
 	stderrPipe, errErr := cmd.StderrPipe()
@@ -798,6 +816,9 @@ func (m *HubManager) Start() error {
 	m.processDone = make(chan struct{})
 	doneChan := m.processDone
 	m.mu.Unlock()
+	if m.BlockTelemetry {
+		log.Print("[Hub] AGY Clearcut upload blocking is on")
+	}
 
 	processExited := make(chan error, 1)
 	var streamWg sync.WaitGroup
@@ -809,7 +830,7 @@ func (m *HubManager) Start() error {
 			defer streamWg.Done()
 			scanner := bufio.NewScanner(stdoutPipe)
 			for scanner.Scan() {
-				m.handleHubLine(scanner.Text())
+				handleLine(scanner.Text())
 			}
 		}()
 	}
@@ -819,7 +840,7 @@ func (m *HubManager) Start() error {
 			defer streamWg.Done()
 			scanner := bufio.NewScanner(stderrPipe)
 			for scanner.Scan() {
-				m.handleHubLine(scanner.Text())
+				handleLine(scanner.Text())
 			}
 		}()
 	}
@@ -827,6 +848,7 @@ func (m *HubManager) Start() error {
 	// Supervise process exit in background
 	go func() {
 		err := cmd.Wait()
+		cancel()
 		streamWg.Wait() // Ensure all remaining output is drained and processed
 		m.mu.Lock()
 		m.isRunning = false
@@ -934,6 +956,51 @@ func (m *HubManager) Stop() {
 
 	terminateHubProcess(cmd, cancel, doneChan)
 	m.setStatus(HubStatusStopped, "")
+}
+
+// StopForUninstall ends a managed agy --hub process while keeping the continuous monitor alive (switched to the
+// agyMissing watch state) so a later in-app reinstall starts the hub again without restarting the bridge.
+func (m *HubManager) StopForUninstall() error {
+	m.restartMu.Lock()
+	defer m.restartMu.Unlock()
+
+	m.mu.Lock()
+	if m.isExternal && m.isHubReady() {
+		m.mu.Unlock()
+		return errors.New("an external agy hub is running on port " + m.HubPort + "; stop it before uninstalling agy")
+	}
+	cmd := m.cmd
+	cancel := m.cancel
+	doneChan := m.processDone
+	hasManaged := !m.isExternal && (m.isRunning || m.ownHubAliveLocked())
+	m.isRunning = false
+	m.isExternal = false
+	m.csrfToken = ""
+	m.agyMissing = true
+	if hasManaged {
+		m.stopping = true
+	}
+	m.setStatusLocked(HubStatusStopped, "")
+	m.mu.Unlock()
+
+	if hasManaged {
+		terminateHubProcess(cmd, cancel, doneChan)
+		if doneChan != nil {
+			select {
+			case <-doneChan:
+			case <-time.After(1500 * time.Millisecond):
+			}
+		}
+		m.mu.Lock()
+		if m.cmd == cmd {
+			m.cmd = nil
+			m.processDone = nil
+		}
+		m.agyMissing = true
+		m.setStatusLocked(HubStatusStopped, "")
+		m.mu.Unlock()
+	}
+	return nil
 }
 
 // RestartWith stops a managed agy --hub process (leaving the background monitor alive), runs beforeStart while no old
@@ -1171,4 +1238,3 @@ func (m *HubManager) dumpRecentLogs() {
 	}
 	fmt.Println(" \033[1;31m------------------------------------\033[0m")
 }
-
