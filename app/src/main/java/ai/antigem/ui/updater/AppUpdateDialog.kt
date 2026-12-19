@@ -120,7 +120,7 @@ fun AppUpdateDialog(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = L.updater.appUpdate.newUpdateAvailable,
+                            text = if (updateInfo.canInstall) L.updater.appUpdate.newUpdateAvailable else L.updater.appUpdate.upstreamOut(updateInfo.versionName),
                             color = onSurfaceColor,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
@@ -269,6 +269,16 @@ fun AppUpdateDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                if (!updateInfo.canInstall) {
+                    Text(
+                        text = L.updater.appUpdate.upstreamNotReady,
+                        color = onSurfaceVariantColor,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
                 // Download Progress & States
                 when (val state = downloadState) {
                     is DownloadState.Downloading -> {
@@ -375,7 +385,7 @@ fun AppUpdateDialog(
                         onClick = {
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://github.com/antigem/antigem")
+                                android.net.Uri.parse(ai.antigem.data.updater.AuraCodeReleases.PAGE)
                             ).apply {
                                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
@@ -403,11 +413,11 @@ fun AppUpdateDialog(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 colors = ButtonDefaults.textButtonColors(contentColor = onSurfaceVariantColor)
                             ) {
-                                Text(L.common.later, fontSize = 13.sp)
+                                Text(if (updateInfo.canInstall) L.common.later else L.common.ok, fontSize = 13.sp)
                             }
                         }
 
-                        Button(
+                        if (updateInfo.canInstall) Button(
                             onClick = {
                                 if (downloadState is DownloadState.Completed) {
                                     val file = (downloadState as DownloadState.Completed).file

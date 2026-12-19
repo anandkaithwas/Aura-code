@@ -361,7 +361,8 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 updateManager.checkForUpdates().onSuccess { info ->
-                    pendingUpdateInfo = info
+                    // only what can be installed pops up at launch; Settings > About also shows AntiGem's newer version
+                    pendingUpdateInfo = info?.takeIf { it.canInstall }
                 }
                 appUpdateCheckDone = true
             }

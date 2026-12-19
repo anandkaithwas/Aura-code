@@ -19,6 +19,8 @@ import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
+// Aura-Code follows AntiGem: new versions are announced by AntiGem's version.json, but only APKs published in
+// Aura-Code's own releases are ever downloaded. AntiGem's APK has the same package name and would undo the rebrand.
 private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/antigem/antigem/standalone/version.json"
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
@@ -87,7 +89,22 @@ data class AppUpdateInfo(
     val downloadUrl: String,
     val changelog: List<String>,
     val isCritical: Boolean = false
-)
+) {
+    /** False: AntiGem has released this version, but there is no Aura-Code build of it yet ([downloadUrl] is empty). */
+    val canInstall: Boolean get() = downloadUrl.isNotEmpty()
+}
+
+/** Where Aura-Code's APKs are published, and the only place updates are installed from. */
+object AuraCodeReleases {
+    const val PAGE = "https://github.com/anandkaithwas/Aura-code/releases"
+    private const val DOWNLOADS = "$PAGE/download/"
+
+    /** The release file of a version: v<version>/Aura-Code-v<version><suffix>.apk (scripts/build_all_apks.sh). */
+    fun apkUrl(versionName: String, suffix: String, debug: Boolean): String =
+        "${DOWNLOADS}v$versionName/Aura-Code-v$versionName$suffix${if (debug) "-debug" else ""}.apk"
+
+    fun isOwn(url: String): Boolean = url.startsWith(DOWNLOADS)
+}
 
 sealed class DownloadState {
     object Idle : DownloadState()
@@ -105,14 +122,13 @@ class AppUpdateManager(private val context: Context) {
 
 
     /**
-     * Checks if a new version is available by fetching centralized version.json from GitHub.
+     * Checks AntiGem's version.json for a newer version. The result can be installed only when Aura-Code's own APK of
+     * that version is published ([AppUpdateInfo.canInstall]); before that it only tells that the version is out.
      */
     suspend fun checkForUpdates(
         versionJsonUrl: String = DEFAULT_VERSION_URL,
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
-        // a debug build is its own app (ai.antidev, debug key): a release APK can't install over it, so it never checks
-        if (BuildConfig.DEBUG) return@withContext Result.failure(Exception("Update checks are off in debug builds."))
         try {
             val request = Request.Builder()
                 .url(versionJsonUrl)
@@ -141,17 +157,14 @@ class AppUpdateManager(private val context: Context) {
             val changelog = release.changelog
             val isCritical = json.optBoolean("is_critical", false) || (BuildConfig.VERSION_CODE < minSupportedCode)
 
-            // each release (tag v<version>) has the app as AntiGem-v<version>.apk, the chroot build as
-            // AntiGem-v<version>-chroot.apk and the x86_64 build as AntiGem-v<version>-x86_64.apk
+            // each Aura-Code release (tag v<version>) can have the app as Aura-Code-v<version>.apk, the chroot build as
+            // …-chroot.apk, the x86_64 build as …-x86_64.apk and debug builds as …-debug.apk
             // (scripts/build_all_apks.sh): an install keeps getting its own kind
             val downloadUrl = apkUrl(remoteVersionName, BuildConfig.APK_SUFFIX)
 
-            if (remoteVersionCode > BuildConfig.VERSION_CODE && downloadUrl.isNotBlank()) {
-                // Verify that the APK asset is actually published and downloadable on GitHub
-                if (!isPublished(downloadUrl)) {
-                    // Release is not yet fully published or APK is still building on CI
-                    return@withContext Result.success(null)
-                }
+            if (remoteVersionCode > BuildConfig.VERSION_CODE) {
+                // no Aura-Code build of this version (yet): the user is told about it, with nothing to install
+                val ready = isPublished(downloadUrl)
 
                 Result.success(
                     AppUpdateInfo(
@@ -159,9 +172,10 @@ class AppUpdateManager(private val context: Context) {
                         versionName = remoteVersionName,
                         currentVersionCode = BuildConfig.VERSION_CODE,
                         currentVersionName = BuildConfig.VERSION_NAME,
-                        downloadUrl = downloadUrl,
+                        downloadUrl = if (ready) downloadUrl else "",
                         changelog = changelog,
-                        isCritical = isCritical
+                        // a critical update can't be put off, so never without something to install
+                        isCritical = ready && isCritical
                     )
                 )
             } else {
@@ -198,7 +212,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     private fun apkUrl(versionName: String, suffix: String) =
-        "https://github.com/antigem/antigem/releases/download/v$versionName/AntiGem-v$versionName$suffix.apk"
+        AuraCodeReleases.apkUrl(versionName, suffix, BuildConfig.DEBUG)
 
     /** Whether the release file is on GitHub (a release is published before CI has uploaded its APKs). */
     private fun isPublished(url: String): Boolean = try {
@@ -213,7 +227,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     /**
-     * The chroot build (AntiGem-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
+     * The chroot build (Aura-Code-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
      * of the newest release when it has one (with beta updates on: the newest beta, see [releaseFor]), else of this app's
      * version. Same app and signing key, so it installs over this one and keeps all data.
      */
@@ -249,6 +263,8 @@ class AppUpdateManager(private val context: Context) {
         downloadUrl: String,
         onProgress: (Float, Long, Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        // whatever asks for it: never an APK from another repository (AntiGem's would replace Aura-Code)
+        if (!AuraCodeReleases.isOwn(downloadUrl)) return@withContext Result.failure(Exception("Not an Aura-Code release"))
         var targetFile: File? = null
         try {
             val request = Request.Builder()

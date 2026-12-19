@@ -15,7 +15,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import ai.antigem.BuildConfig
 import ai.antigem.R
 import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
@@ -25,6 +24,8 @@ private const val CHANNEL_ID = "app_updates"
 private const val NOTIFICATION_ID = 7301
 private const val PREFS = "app_update_prefs"
 private const val KEY_LAST_NOTIFIED = "last_notified_version_code"
+// the same for versions AntiGem has released but Aura-Code not yet: told once, and again when it can be installed
+private const val KEY_LAST_NOTIFIED_UPSTREAM = "last_notified_upstream_version_code"
 private const val KEY_BACKGROUND_ON = "background_check"
 private const val KEY_BACKGROUND_EVERY = "background_check_every"
 private const val KEY_BACKGROUND_UNIT = "background_check_unit"
@@ -77,10 +78,11 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         val info = AppUpdateManager(applicationContext).checkForUpdates().getOrNull() ?: return Result.success()
 
         val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getInt(KEY_LAST_NOTIFIED, 0) >= info.versionCode) return Result.success()
+        val key = if (info.canInstall) KEY_LAST_NOTIFIED else KEY_LAST_NOTIFIED_UPSTREAM
+        if (prefs.getInt(key, 0) >= info.versionCode) return Result.success()
 
         if (showNotification(info)) {
-            prefs.edit().putInt(KEY_LAST_NOTIFIED, info.versionCode).apply()
+            prefs.edit().putInt(key, info.versionCode).apply()
         }
         return Result.success()
     }
@@ -106,9 +108,17 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_antigem)
-            .setContentTitle(L.updater.updateCheckWorker.updateAvailableVVersionname(info.versionName))
-            .setContentText(info.changelog.firstOrNull() ?: L.updater.updateCheckWorker.tapToUpdateAntigem)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(info.changelog.joinToString("\n") { "• $it" }))
+            .setContentTitle(
+                if (info.canInstall) L.updater.updateCheckWorker.updateAvailableVVersionname(info.versionName)
+                else L.updater.appUpdate.upstreamOut(info.versionName)
+            )
+            .setContentText(
+                if (!info.canInstall) L.updater.appUpdate.upstreamNotReady
+                else info.changelog.firstOrNull() ?: L.updater.updateCheckWorker.tapToUpdateAntigem
+            )
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                (if (info.canInstall) "" else L.updater.appUpdate.upstreamNotReady + "\n") + info.changelog.joinToString("\n") { "• $it" }
+            ))
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .build()
@@ -126,8 +136,7 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         fun schedule(context: Context) {
             val interval = BackgroundUpdateCheck.get(context)
             val workManager = WorkManager.getInstance(context)
-            // debug builds never check for updates (see AppUpdateManager.checkForUpdates)
-            if (!interval.enabled || BuildConfig.DEBUG) {
+            if (!interval.enabled) {
                 workManager.cancelUniqueWork(WORK_NAME)
                 return
             }
