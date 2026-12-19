@@ -18,8 +18,12 @@ import org.junit.Test
  */
 class CodexTranscriptTest {
 
-    private fun resource(name: String): String =
-        javaClass.classLoader!!.getResource("codex/$name")!!.readText()
+    /** A recording (src/test/resources/codex, not in the repo): the test is skipped without it. */
+    private fun resource(name: String): String {
+        val recording = javaClass.classLoader!!.getResource("codex/$name")
+        org.junit.Assume.assumeTrue("recorded Codex session $name not present", recording != null)
+        return recording!!.readText()
+    }
 
     private fun replay(t: CodexTranscript, file: String, skipLast: Int = 0) {
         val lines = resource(file).lines().filter { it.isNotBlank() }

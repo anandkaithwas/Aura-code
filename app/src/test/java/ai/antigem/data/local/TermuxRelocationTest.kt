@@ -2,6 +2,7 @@ package ai.antigem.data.local
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import kotlin.random.Random
@@ -103,11 +104,12 @@ class TermuxRelocationTest {
         )
         for ((name, text) in scripts) {
             val f = File(out, name).apply { writeText(text) }
-            for (shell in listOf("sh", "bash")) {
-                val p = ProcessBuilder(shell, "-n", f.absolutePath).redirectErrorStream(true).start()
-                val msg = p.inputStream.bufferedReader().readText()
-                assertEquals("$shell -n $name: $msg", 0, p.waitFor())
-            }
+            // the shell of its #! line: a bash script need not be valid for sh (dash)
+            val shell = text.lineSequence().first().substringAfterLast('/')
+            assertTrue("$name starts with #! and sh or bash", text.startsWith("#!") && shell in listOf("sh", "bash"))
+            val p = ProcessBuilder(shell, "-n", f.absolutePath).redirectErrorStream(true).start()
+            val msg = p.inputStream.bufferedReader().readText()
+            assertEquals("$shell -n $name: $msg", 0, p.waitFor())
         }
     }
 
